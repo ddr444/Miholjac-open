@@ -37,13 +37,14 @@ async function loadSlots() {
   $('#previous-day').disabled=day<=state.config.start; $('#next-day').disabled=day>=state.config.end;
   $('#slots').innerHTML='<div class="empty">Učitavanje termina…</div>';
   try {
-    const slots=await api(`slots?date=${encodeURIComponent(day)}`);
+    const [slots,session]=await Promise.all([api(`slots?date=${encodeURIComponent(day)}`),api('session')]);
+    state.authenticated=session.authenticated;
     if(request!==slotRequest)return;
     state.slots=slots;
     if(!slots.length){displayEmpty($('#slots'),'Za ovaj dan nema otvorenih termina.','Odaberi drugi datum ili provjeri raspored s organizatorom.');return;}
     $('#slots').innerHTML=`<table class="slot-table"><thead><tr><th scope="col">SAT</th>${lanes.map(l=>`<th scope="col">${l} STAZA</th>`).join('')}</tr></thead><tbody>${slots.map(s=>`<tr><td>${hour(s.hour)}</td>${lanes.map((l,i)=>{
-      const taken=s.taken.includes(i+1), disabled=s.closed||s.past||taken;
-      const label=taken?'Rezervirano':s.closed?'Zatvoreno':s.past?'Prošlo':'Slobodno';
+      const taken=s.taken.includes(i+1), disabled=s.closed||(s.past&&!state.authenticated)||taken;
+      const label=taken?'Rezervirano':s.closed?'Zatvoreno':s.past?(state.authenticated?'Dodaj prijavu':'Prošlo'):'Slobodno';
       const reservation=s.reservations?.find(r=>r.lane===i+1);
       if(reservation) return `<td><div class="lane-reservation"><strong>${escape(reservation.name)}</strong><small>${escape(reservation.club||'Bez kluba')}</small><span class="${reservation.total!=null?'reservation-score':''}">${reservation.total!=null?`Ukupno: ${escape(reservation.total)}`:'Rezervirano'}</span></div></td>`;
       return `<td><button class="lane-button" data-slot="${s.id}" data-lane="${i+1}" ${disabled?'disabled':''} aria-label="${escape(`${hour(s.hour)}, staza ${l}, ${label}`)}">${label}</button></td>`;
@@ -111,7 +112,7 @@ async function loadAdminDay() {
   const [slots,bookings]=await Promise.all([api(`slots?date=${encodeURIComponent(day)}`),api(`admin/bookings?date=${encodeURIComponent(day)}`),loadStatistics()]);
   if(request!==adminRequest)return;
   state.bookings=bookings;
-  $('#admin-slots').innerHTML=slots.length?slots.map(s=>`<button class="secondary ${s.closed?'closed':''}" data-admin-slot="${s.id}" data-closed="${s.closed}">${hour(s.hour)} · ${s.closed?'Otvori':'Zatvori'}</button>`).join(''):'<p class="fine">Nema termina. Otvori ih u obrascu iznad.</p>';
+  $('#admin-slots').innerHTML=slots.length?slots.map(s=>`<div class="admin-slot-actions"><button class="secondary ${s.closed?'closed':''}" data-admin-slot="${s.id}" data-closed="${s.closed}">${hour(s.hour)} · ${s.closed?'Otvori':'Zatvori'}</button><button class="secondary" data-delete-slot="${s.id}" data-hour="${s.hour}">Obriši</button></div>`).join(''):'<p class="fine">Nema termina. Otvori ih u obrascu iznad.</p>';
   $('#admin-bookings').innerHTML=bookings.length?bookings.map(b=>`<div class="admin-booking"><div class="person"><strong>${hour(b.hour)} · ${lanes[b.lane-1]} · ${escape(b.name)}</strong><small>${escape(b.club||'Bez kluba')} · ${escape(state.config.categories[b.category])}<br>Telefon: ${escape(b.contact)}<br>${b.total===null?'Rezultat nije unesen':`Ukupno: ${b.total} · Čišćenje: ${b.cleaning??'—'} · Promašaji: ${b.misses??'—'} · ${b.ordinal}. nastup`}${b.free?' · BESPLATAN NASTUP':''}</small></div><div class="actions"><button class="secondary" data-edit-booking="${b.id}">Uredi prijavu</button><button class="secondary" data-category-person="${b.participant_id}">${b.division_review?'⚠ Provjeri kategoriju':'Kategorija'}</button><button class="secondary" data-result="${b.id}">${b.total===null?'Unesi':'Uredi'} rezultat</button><button class="secondary" data-payment="${b.id}" data-paid="${!!b.paid}">${b.paid?'✓ Plaćeno':'Označi uplatu'}</button>${b.total===null?`<button class="secondary" data-cancel="${b.id}">Otkaži</button>`:''}</div></div>`).join(''):'<div class="empty">Za ovaj dan nema prijava.</div>';
 }
 let statisticsRequest=0;
@@ -134,7 +135,8 @@ async function loadEditBookingSlots(preferredSlot,preferredLane) {
   const select=$('#edit-booking-slot');select.innerHTML='<option value="">Učitavanje…</option>';select.disabled=true;
   $('#edit-booking-lane').disabled=true;
   try{
-    const slots=await api(`slots?date=${encodeURIComponent(day)}`);
+    const [slots,session]=await Promise.all([api(`slots?date=${encodeURIComponent(day)}`),api('session')]);
+    state.authenticated=session.authenticated;
     if(request!==editSlotRequest)return;
     const original=state.editBooking;
     state.editSlots=slots.filter(slot=>!slot.closed||slot.id===original.slot_id);
@@ -216,6 +218,12 @@ async function init() {
     const result=await api('admin/schedule',{from:form.from,to:form.to,firstHour:Number(form.firstHour),lastHour:Number(form.lastHour),weekdays});
     toast(`Dodano termina: ${result.added}. Postojeći termini nisu izmijenjeni.`);await loadAdminDay();
   });});
+  $('#admin-slots').addEventListener('click',async event=>{
+    const button=event.target.closest('[data-delete-slot]');if(!button)return;
+    if(!confirm(`Obrisati termin ${dateLabel($('#admin-date').value)} u ${hour(button.dataset.hour)}? Brisanje je moguće samo ako termin nema prijava ni povijesti prijava.`))return;
+    button.disabled=true;
+    try{await api('admin/slot/delete',{id:Number(button.dataset.deleteSlot)});await loadAdminDay();toast('Termin je obrisan.');}catch(e){button.disabled=false;toast(e.message,true);}
+  });
   $('#admin-slots').addEventListener('click',event=>{const button=event.target.closest('[data-admin-slot]');if(!button)return;button.disabled=true;api('admin/slot',{id:Number(button.dataset.adminSlot),closed:button.dataset.closed!=='true'}).then(loadAdminDay).catch(e=>{button.disabled=false;toast(e.message,true);});});
   $('#admin-bookings').addEventListener('click',async event=>{
     const button=event.target.closest('button');if(!button)return;

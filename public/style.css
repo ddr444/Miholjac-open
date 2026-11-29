@@ -18,3 +18,5 @@
 .lane-reservation span.reservation-score{font-size:12px;font-weight:700;color:inherit}@media(max-width:650px){.lane-reservation span.reservation-score{font-size:10px}}
 
 #rank-body .rank-finalist>td{background:#edf7e8}#rank-body .rank-finalist .performance-row.counted{background:#e3f0dc}
+
+.admin-slot-actions{display:inline-flex;gap:4px;align-items:center}
