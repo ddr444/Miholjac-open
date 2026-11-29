@@ -120,20 +120,21 @@ async function api(request, env, url) {
     if (!Object.hasOwn(CATEGORIES,category)) fail(400,'Odaberite kategoriju.');
     const slotId = num(b.slotId,1,2147483647), lane = num(b.lane,1,4);
     const slot = await env.DB.prepare('SELECT * FROM slots WHERE id=?').bind(slotId).first();
-    if (!slot || slot.closed || !upcoming(slot.day,slot.hour)) fail(409,'Termin više nije dostupan.');
+    const administrator=await identity(request,env);
+    if (!slot || slot.closed || (!administrator&&!upcoming(slot.day,slot.hour))) fail(409,'Termin više nije dostupan.');
     const nameKey=participantKey(name,category);
-    let identity=await hash(nameKey);
+    let participantIdentity=await hash(nameKey);
     const candidates=(await env.DB.prepare('SELECT id,name,identity_key FROM participants WHERE division=? ORDER BY id').bind(category).all()).results;
     const existing=candidates.find(p=>participantKey(p.name,category)===nameKey);
-    if(existing)identity=existing.identity_key;
+    if(existing)participantIdentity=existing.identity_key;
     const token = crypto.randomUUID()+crypto.randomUUID();
     const tokenHash = await hash(token);
     try {
       const batch = await env.DB.batch([
-        env.DB.prepare('INSERT INTO participants(identity_key,name,club,category,contact,division) VALUES (?,?,?,?,?,?) ON CONFLICT(identity_key) DO UPDATE SET contact=excluded.contact').bind(identity,name,club,category==='women'?'registered_f':category==='recreation_m'?'recreation_m':'registered_m',contact,category),
+        env.DB.prepare('INSERT INTO participants(identity_key,name,club,category,contact,division) VALUES (?,?,?,?,?,?) ON CONFLICT(identity_key) DO UPDATE SET contact=excluded.contact').bind(participantIdentity,name,club,category==='women'?'registered_f':category==='recreation_m'?'recreation_m':'registered_m',contact,category),
         env.DB.prepare(`INSERT INTO bookings(slot_id,lane,participant_id,token_hash)
           SELECT s.id,?,p.id,? FROM slots s,participants p WHERE s.id=? AND s.closed=0 AND p.identity_key=?
-          AND s.day || 'T' || printf('%02d',s.hour) || ':00' > ?`).bind(lane,tokenHash,slotId,identity,zagrebNow())
+          AND (?=1 OR s.day || 'T' || printf('%02d',s.hour) || ':00' > ?)`).bind(lane,tokenHash,slotId,participantIdentity,administrator?1:0,zagrebNow())
       ]);
       if (!batch[1].meta.changes) fail(409,'Termin je zatvoren. Odaberite drugi.');
     } catch(e) {
@@ -226,6 +227,18 @@ async function api(request, env, url) {
       throw e;
     }
     return json({ok:true,day:slot.day});
+  }
+  if (path === '/api/admin/slot/delete' && method === 'POST') {
+    const b=await body(request),id=num(b.id,1,2147483647);
+    const slot=await env.DB.prepare('SELECT * FROM slots WHERE id=?').bind(id).first();
+    if(!slot)fail(404,'Termin nije pronađen.');
+    if(await env.DB.prepare('SELECT id FROM bookings WHERE slot_id=? LIMIT 1').bind(id).first())fail(409,'Termin ima prijave ili povijest prijava i ne može se obrisati. Možete ga zatvoriti.');
+    const saved=await env.DB.batch([
+      env.DB.prepare('DELETE FROM slots WHERE id=? AND NOT EXISTS(SELECT 1 FROM bookings WHERE slot_id=?)').bind(id,id),
+      audit(env,'slot-delete',id,{day:slot.day,hour:slot.hour})
+    ]);
+    if(!saved[0].meta.changes)fail(409,'Termin je u međuvremenu promijenjen. Osvježite pregled.');
+    return json({ok:true});
   }
   if (path === '/api/admin/slot' && method === 'POST') {
     const b = await body(request), id = num(b.id,1,2147483647);
