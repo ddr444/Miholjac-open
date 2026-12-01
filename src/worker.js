@@ -213,8 +213,10 @@ async function api(request, env, url) {
     if(!original)fail(404,'Aktivna prijava nije pronađena.');
     const slot=await env.DB.prepare('SELECT * FROM slots WHERE id=?').bind(slotId).first();
     if(!slot||(slot.closed&&slotId!==original.slot_id))fail(409,'Odabrani termin je zatvoren ili ne postoji.');
-    const key=await hash(participantKey(name,category));
-    if(await env.DB.prepare('SELECT id FROM participants WHERE identity_key=? AND id<>?').bind(key,original.participant_id).first())fail(409,'Drugi zapis natjecatelja već ima te podatke. Promjena nije spremljena; zapise treba objediniti.');
+    let key=await hash(participantKey(name,category));
+    const candidates=(await env.DB.prepare('SELECT id,name FROM participants WHERE division=? AND id<>?').bind(category,original.participant_id).all()).results;
+    const duplicate=candidates.find(p=>participantKey(p.name,category)===participantKey(name,category));
+    if(duplicate)key=await hash(`${participantKey(name,category)}|record:${original.participant_id}`);
     try {
       const saved=await env.DB.batch([
         env.DB.prepare(`UPDATE bookings SET slot_id=COALESCE((SELECT id FROM slots WHERE id=? AND (closed=0 OR id=?)),-1),lane=?,paid=? WHERE id=? AND cancelled=0`).bind(slotId,original.slot_id,lane,Number(b.paid),id),
@@ -226,7 +228,7 @@ async function api(request, env, url) {
       if(/UNIQUE|constraint/i.test(e.message))fail(409,'Staza je zauzeta, natjecatelj već ima prijavu u tom terminu ili je termin zatvoren. Ništa nije promijenjeno.');
       throw e;
     }
-    return json({ok:true,day:slot.day});
+    return json({ok:true,day:slot.day,warning:duplicate?'Prijava je ažurirana. Nastupi istog imena i kategorije sada se računaju zajedno.':null});
   }
   if (path === '/api/admin/slot/delete' && method === 'POST') {
     const b=await body(request),id=num(b.id,1,2147483647);
