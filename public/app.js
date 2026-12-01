@@ -247,7 +247,7 @@ async function init() {
     if($('#edit-booking-slot').disabled||$('#edit-booking-lane').disabled)throw new Error('Odaberite raspoloživ termin i stazu.');
     const form=Object.fromEntries(new FormData(event.target));
     const saved=await api('admin/booking',{id:state.editBooking.id,name:form.name,club:form.club,contact:form.contact,category:form.category,slotId:Number(form.slotId),lane:Number(form.lane),paid:event.target.elements.paid.checked});
-    $('#edit-booking-dialog').close();$('#admin-date').value=saved.day;await loadAdminDay();toast('Prijava je ažurirana.');
+    $('#edit-booking-dialog').close();$('#admin-date').value=saved.day;await loadAdminDay();toast(saved.warning||'Prijava je ažurirana.');
   },'#edit-booking-error');});
   $('#category-form').addEventListener('submit',event=>{event.preventDefault();busy(event.target,async()=>{const saved=await api('admin/category',{id:state.categoryPersonId,category:$('#admin-category').value});$('#category-dialog').close();toast(saved.warning||'Kategorija je ažurirana za sve nastupe natjecatelja.');await loadAdminDay();},'#category-error');});
   $('#result-form').addEventListener('submit',event=>{event.preventDefault();busy(event.target,async()=>{const values=Object.fromEntries(['total','cleaning','misses'].map(field=>[field,Number(event.target.elements[field].value)]));await api('admin/result',{id:state.resultId,...values,category:$('#result-category').value});$('#result-dialog').close();toast('Rezultat je spremljen. Rang-lista je ažurirana.');await loadAdminDay();},'#result-error');});
