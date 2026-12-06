@@ -213,17 +213,20 @@ async function api(request, env, url) {
     if(!original)fail(404,'Aktivna prijava nije pronađena.');
     const slot=await env.DB.prepare('SELECT * FROM slots WHERE id=?').bind(slotId).first();
     if(!slot||(slot.closed&&slotId!==original.slot_id))fail(409,'Odabrani termin je zatvoren ili ne postoji.');
-    let key=await hash(participantKey(name,category));
     const candidates=(await env.DB.prepare('SELECT id,name FROM participants WHERE division=? AND id<>?').bind(category,original.participant_id).all()).results;
     const duplicate=candidates.find(p=>participantKey(p.name,category)===participantKey(name,category));
-    if(duplicate)key=await hash(`${participantKey(name,category)}|record:${original.participant_id}`);
+    const occupied=(await env.DB.prepare('SELECT p.name,p.division FROM bookings b JOIN participants p ON p.id=b.participant_id WHERE b.slot_id=? AND b.cancelled=0 AND b.id<>?').bind(slotId,id).all()).results;
+    if(occupied.some(p=>participantKey(p.name,p.division)===participantKey(name,category)))fail(409,'Natjecatelj već ima prijavu u tom terminu.');
+    const changed=name!==original.name||club!==original.club||contact!==original.contact||category!==original.division;
+    const key=await hash(`booking-edit:${id}:${crypto.randomUUID()}`);
     try {
-      const saved=await env.DB.batch([
-        env.DB.prepare(`UPDATE bookings SET slot_id=COALESCE((SELECT id FROM slots WHERE id=? AND (closed=0 OR id=?)),-1),lane=?,paid=? WHERE id=? AND cancelled=0`).bind(slotId,original.slot_id,lane,Number(b.paid),id),
-        env.DB.prepare(`UPDATE participants SET name=?,club=?,contact=?,division=?,division_review=0,identity_key=? WHERE id=? AND EXISTS(SELECT 1 FROM bookings WHERE id=? AND cancelled=0)`).bind(name,club,contact,category,key,original.participant_id,id),
-        audit(env,'booking-edit',id,{before:{name:original.name,club:original.club,contact:original.contact,category:original.division,slotId:original.slot_id,lane:original.lane,paid:!!original.paid},after:{name,club,contact,category,slotId,lane,paid:b.paid}})
-      ]);
-      if(!saved[0].meta.changes)fail(409,'Prijava je u međuvremenu otkazana. Osvježite pregled.');
+      const statements=[];
+      if(changed)statements.push(env.DB.prepare(`INSERT INTO participants(identity_key,name,club,category,contact,division,division_review)
+        SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM bookings WHERE id=? AND cancelled=0)`).bind(key,name,club,category==='women'?'registered_f':category==='recreation_m'?'recreation_m':'registered_m',contact,category,id));
+      statements.push(env.DB.prepare(`UPDATE bookings SET slot_id=COALESCE((SELECT id FROM slots WHERE id=? AND (closed=0 OR id=?)),-1),lane=?,paid=?,participant_id=CASE WHEN ?=1 THEN (SELECT id FROM participants WHERE identity_key=?) ELSE participant_id END WHERE id=? AND cancelled=0`).bind(slotId,original.slot_id,lane,Number(b.paid),changed?1:0,key,id));
+      statements.push(audit(env,'booking-edit',id,{before:{name:original.name,club:original.club,contact:original.contact,category:original.division,slotId:original.slot_id,lane:original.lane,paid:!!original.paid},after:{name,club,contact,category,slotId,lane,paid:b.paid}}));
+      const saved=await env.DB.batch(statements);
+      if(!saved[changed?1:0].meta.changes)fail(409,'Prijava je u međuvremenu otkazana. Osvježite pregled.');
     }catch(e){
       if(/UNIQUE|constraint/i.test(e.message))fail(409,'Staza je zauzeta, natjecatelj već ima prijavu u tom terminu ili je termin zatvoren. Ništa nije promijenjeno.');
       throw e;
