@@ -56,6 +56,16 @@ function openBooking(slot,lane) {
   $('#booking-summary').textContent=`${dateLabel(slot.day)} · ${hour(slot.hour)} · staza ${lanes[lane-1]}`;
   $('#booking-dialog').showModal();
 }
+async function loadWomenPrizes() {
+  try {
+    const data=await api('women-prizes');
+    const money=cents=>new Intl.NumberFormat('hr-HR',{style:'currency',currency:'EUR'}).format(cents/100);
+    for(const prize of data.prizes)document.querySelector(`[data-women-prize="${prize.percent}"]`).textContent=`(očekivana nagrada: ${money(prize.cents)})`;
+    $('#women-prize-note').textContent=`Procjena za ${data.booked} prijavljenih ženskih nastupa: ${data.chargeable} × 12 €, ${data.free} besplatnih. Očekivana kotizacija: ${money(data.poolCents)}. Konačne nagrade ovise o ostvarenim kotizacijama.`;
+  } catch(e) {
+    document.querySelectorAll('[data-women-prize]').forEach(el=>el.textContent='(očekivana nagrada trenutačno nije dostupna)');
+  }
+}
 async function loadRank() {
   $('#rank-body').innerHTML='<tr><td colspan="5" class="empty">Učitavanje…</td></tr>';
   try { state.rankings=await api('standings'); renderRank(); } catch(e) { $('#rank-body').innerHTML=`<tr><td colspan="5" class="empty">${escape(e.message)}</td></tr>`; }
@@ -161,6 +171,7 @@ async function route() {
   document.querySelectorAll('nav [data-page]').forEach(a=>a.classList.toggle('active',a.dataset.page===page));
   if(window.matchMedia('(max-width: 650px)').matches)window.scrollTo({top:0,left:0,behavior:'instant'});
   try {
+    if(page==='pocetna')await loadWomenPrizes();
     if(page==='termini')await loadSlots();
     if(page==='rang-lista')await loadRank();
     if(page==='rezultati')await loadResults();
