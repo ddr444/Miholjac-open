@@ -108,6 +108,14 @@ async function api(request, env, url) {
     }
     return json([...slots.values()]);
   }
+  if (path === '/api/women-prizes' && method === 'GET') {
+    const rows=(await env.DB.prepare("SELECT p.name FROM bookings b JOIN participants p ON p.id=b.participant_id WHERE b.cancelled=0 AND p.division='women'").all()).results;
+    const counts=new Map();
+    for(const row of rows){const key=participantKey(row.name,'women');counts.set(key,(counts.get(key)||0)+1);}
+    const free=[...counts.values()].reduce((sum,n)=>sum+Math.floor(n/5),0);
+    const chargeable=rows.length-free,poolCents=chargeable*1200;
+    return json({booked:rows.length,free,chargeable,poolCents,prizes:[45,25,15].map(percent=>({percent,cents:Math.round(poolCents*percent/100)}))});
+  }
   if (path === '/api/standings' && method === 'GET') return json(rankResults(await allResults(env)));
   if (path === '/api/results' && method === 'GET') return json((await allResults(env)).sort(compareResults));
   if (path === '/api/book' && method === 'POST') {
