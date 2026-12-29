@@ -5,7 +5,7 @@ export const CATEGORIES = {
   recreation_m: 'Muškarci · neregistrirani (rekreativci)'
 };
 export const START = '2026-11-25';
-export const END = '2026-12-29';
+export const END = '2026-12-30';
 export const participantKey = (name,category) => `${String(name).normalize('NFKC').trim().toLocaleLowerCase('hr').replace(/\s+/g,' ')}|${category}`;
 export function validDay(day) {
   return typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) &&
