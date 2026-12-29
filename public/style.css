@@ -22,3 +22,5 @@
 .admin-slot-actions{display:inline-flex;gap:4px;align-items:center}
 
 .final-schedule{margin-bottom:28px}.final-schedule img{display:block;width:100%;height:auto;border-radius:8px}.final-schedule .section-heading{flex-wrap:wrap}
+
+#rank-body .final-withdrawn{color:#a83232;font-weight:700}.final-withdrawal-button{display:block;margin-top:6px;padding:6px 8px;font-size:10px}

@@ -68,7 +68,7 @@ async function loadWomenPrizes() {
 }
 async function loadRank() {
   $('#rank-body').innerHTML='<tr><td colspan="5" class="empty">Učitavanje…</td></tr>';
-  try { state.rankings=await api('standings'); renderRank(); } catch(e) { $('#rank-body').innerHTML=`<tr><td colspan="5" class="empty">${escape(e.message)}</td></tr>`; }
+  try { const [rankings,session]=await Promise.all([api('standings'),api('session')]);state.rankings=rankings;state.authenticated=session.authenticated;renderRank(); } catch(e) { $('#rank-body').innerHTML=`<tr><td colspan="5" class="empty">${escape(e.message)}</td></tr>`; }
 }
 function renderRank() {
   $('#rank-filters').innerHTML=Object.entries(state.config.categories).map(([key,label])=>`<button data-category="${key}" class="${state.category===key?'selected':''}" aria-pressed="${state.category===key}">${escape(label)}</button>`).join('');
@@ -76,11 +76,13 @@ function renderRank() {
   const rows=state.rankings.filter(r=>r.category===state.category).sort((a,b)=>Number(b.total!=null)-Number(a.total!=null)||compareResults(rankingScore(a),rankingScore(b))||a.name.localeCompare(b.name,'hr'));
   const performanceRow=(p,expanded=false)=>`<div class="performance-row ${p.counted?'counted':''}"><span>${p.number}.${expanded?` <small>${escape(dateLabel(p.day))} · ${hour(p.hour)} · staza ${lanes[p.lane-1]}</small>`:''}</span><strong>${p.total}</strong><span>${p.cleaning??'—'}</span><span>${p.misses??'—'}</span></div>`;
   const performanceHeader='<div class="performance-head"><span>Nastup</span><span>Ukupno</span><span>Čišćenje</span><span>Promašaji</span></div>';
-  $('#rank-body').innerHTML=rows.length?rows.map((r,index)=>{
+  let eligibleIndex=0;
+  $('#rank-body').innerHTML=rows.length?rows.map(r=>{
     const finalistLimit=({upper_m:16,league_m:15,women:4,recreation_m:4})[state.category]??0;
-    const finalist=index<finalistLimit&&r.count>=2&&r.total!=null;
+    const eligible=!r.finalWithdrawn&&r.count>=2&&r.total!=null;
+    const finalist=eligible&&eligibleIndex++<finalistLimit;
     const best=[...r.performances].sort((a,b)=>compareResults(a,b)||a.number-b.number).slice(0,2);
-    return `<tr class="rank-main${finalist?' rank-finalist':''}"><td class="rank-number">${r.position??'—'}</td><td><strong>${escape(r.name)}</strong><small>${escape(r.club||'Bez kluba')}</small></td><td><button class="rank-expand" data-expand-rank="${r.id}" aria-expanded="false" aria-controls="rank-history-${r.id}" aria-label="Prikaži sve nastupe: ${escape(r.name)}">${r.count} <span aria-hidden="true">⌄</span></button></td><td><div class="rank-performances">${performanceHeader}${best.map(p=>performanceRow(p)).join('')}</div></td><td><span class="score">${r.total??'—'}</span>${r.total===null?'<small>Potreban još 1 nastup</small>':`<small>Č: ${r.bestCleaning??'—'} · P: ${r.bestMisses??'—'}</small>`}</td></tr><tr id="rank-history-${r.id}" class="rank-history" hidden><td colspan="5"><div class="rank-history-title">Svi nastupi · ${escape(r.name)}</div><div class="rank-performances expanded-performances">${performanceHeader}${[...r.performances].sort(compareResults).map(p=>performanceRow(p,true)).join('')}</div></td></tr>`;
+    return `<tr class="rank-main${finalist?' rank-finalist':''}"><td class="rank-number">${r.position??'—'}</td><td><strong>${escape(r.name)}</strong><small>${escape(r.club||'Bez kluba')}</small>${r.finalWithdrawn?'<small class="final-withdrawn">Odustao od finala</small>':''}${state.authenticated?`<button class="secondary final-withdrawal-button" data-final-withdrawal="${r.id}" data-withdrawn="${!r.finalWithdrawn}">${r.finalWithdrawn?'Vrati u izbor za finale':'Odustao od finala'}</button>`:''}</td><td><button class="rank-expand" data-expand-rank="${r.id}" aria-expanded="false" aria-controls="rank-history-${r.id}" aria-label="Prikaži sve nastupe: ${escape(r.name)}">${r.count} <span aria-hidden="true">⌄</span></button></td><td><div class="rank-performances">${performanceHeader}${best.map(p=>performanceRow(p)).join('')}</div></td><td><span class="score">${r.total??'—'}</span>${r.total===null?'<small>Potreban još 1 nastup</small>':`<small>Č: ${r.bestCleaning??'—'} · P: ${r.bestMisses??'—'}</small>`}</td></tr><tr id="rank-history-${r.id}" class="rank-history" hidden><td colspan="5"><div class="rank-history-title">Svi nastupi · ${escape(r.name)}</div><div class="rank-performances expanded-performances">${performanceHeader}${[...r.performances].sort(compareResults).map(p=>performanceRow(p,true)).join('')}</div></td></tr>`;
   }).join(''):'<tr><td colspan="5" class="empty">Još nema rezultata u ovoj kategoriji.</td></tr>';
 }
 async function loadResults() {
@@ -206,6 +208,13 @@ async function init() {
   onClick('#open-cancel',()=>{$('#cancel-form').reset();$('#cancel-error').textContent='';$('#cancel-dialog').showModal();});
   $('#cancel-form').addEventListener('submit',event=>{event.preventDefault();busy(event.target,async()=>{await api('cancel',{token:$('#cancel-token').value.trim()});$('#cancel-dialog').close();toast('Rezervacija je otkazana, staza je ponovno slobodna.');await loadSlots();},'#cancel-error');});
   $('#rank-filters').addEventListener('click',event=>{const button=event.target.closest('[data-category]');if(button){state.category=button.dataset.category;renderRank();}});
+  $('#rank-body').addEventListener('click',async event=>{
+    const button=event.target.closest('[data-final-withdrawal]');if(!button)return;
+    const withdrawn=button.dataset.withdrawn==='true';
+    if(!confirm(withdrawn?'Označiti odustajanje od finala? Sljedeći igrač u poretku ulazi u označena mjesta za finale.':'Poništiti odustajanje i vratiti igrača u izbor za finale?'))return;
+    button.disabled=true;
+    try{await api('admin/final-withdrawal',{id:Number(button.dataset.finalWithdrawal),withdrawn});await loadRank();toast(withdrawn?'Odustajanje od finala je spremljeno.':'Odustajanje je poništeno.');}catch(e){button.disabled=false;toast(e.message,true);}
+  });
   $('#rank-body').addEventListener('click',event=>{
     const button=event.target.closest('[data-expand-rank]');
     if(!button)return;
