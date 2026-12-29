@@ -24,3 +24,5 @@
 .final-schedule{margin-bottom:28px}.final-schedule img{display:block;width:100%;height:auto;border-radius:8px}.final-schedule .section-heading{flex-wrap:wrap}
 
 #rank-body .final-withdrawn{color:#a83232;font-weight:700}.final-withdrawal-button{display:block;margin-top:6px;padding:6px 8px;font-size:10px}
+
+.finals-live-banner{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:24px;margin-bottom:24px;border-radius:12px;background:var(--dark);color:var(--white)}.finals-live-banner strong{font-size:21px}.finals-live-banner p{margin:8px 0 0;font-size:13px;line-height:1.6}.finals-live-banner .button{white-space:nowrap}.header nav .nav-finals-live{font-weight:700}@media(max-width:650px){.finals-live-banner{flex-direction:column;align-items:stretch;padding:20px}.finals-live-banner .button{text-align:center;white-space:normal}}
