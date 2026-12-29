@@ -116,7 +116,13 @@ async function api(request, env, url) {
     const chargeable=rows.length-free,poolCents=chargeable*1200;
     return json({booked:rows.length,free,chargeable,poolCents,prizes:[45,25,15].map(percent=>({percent,cents:Math.round(poolCents*percent/100)}))});
   }
-  if (path === '/api/standings' && method === 'GET') return json(rankResults(await allResults(env)));
+  if (path === '/api/standings' && method === 'GET') {
+    const rankings=rankResults(await allResults(env));
+    const changes=(await env.DB.prepare("SELECT record_id,detail FROM audit WHERE action='final-withdrawal' ORDER BY id DESC").all()).results;
+    const statuses=new Map();
+    for(const change of changes)if(!statuses.has(change.record_id))statuses.set(change.record_id,JSON.parse(change.detail).withdrawn===true);
+    return json(rankings.map(r=>({...r,finalWithdrawn:statuses.get(participantKey(r.name,r.category))||false})));
+  }
   if (path === '/api/results' && method === 'GET') return json((await allResults(env)).sort(compareResults));
   if (path === '/api/book' && method === 'POST') {
     await throttle(request,env,'booking',12);
@@ -165,6 +171,14 @@ async function api(request, env, url) {
   const user=await identity(request,env);
   if (!user) fail(401,'Prijavite se kao administrator.');
   env={...env,actor:user.email};
+  if (path === '/api/admin/final-withdrawal' && method === 'POST') {
+    const b=await body(request),id=num(b.id,1,2147483647);
+    if(typeof b.withdrawn!=='boolean')fail(400,'Neispravan status odustajanja.');
+    const p=await env.DB.prepare('SELECT name,division FROM participants WHERE id=?').bind(id).first();
+    if(!p)fail(404,'Natjecatelj nije pronađen.');
+    await audit(env,'final-withdrawal',participantKey(p.name,p.division),{withdrawn:b.withdrawn}).run();
+    return json({ok:true});
+  }
   if (path === '/api/admin/users' && method === 'GET') {
     if(user.role!=='owner')fail(403,'Samo vlasnik može upravljati administratorima.');
     if(!googleReady(env))return json({owner:null,admins:[],configured:false});
