@@ -20,3 +20,5 @@
 #rank-body .rank-finalist>td{background:#edf7e8}#rank-body .rank-finalist .performance-row.counted{background:#e3f0dc}
 
 .admin-slot-actions{display:inline-flex;gap:4px;align-items:center}
+
+.final-schedule{margin-bottom:28px}.final-schedule img{display:block;width:100%;height:auto;border-radius:8px}.final-schedule .section-heading{flex-wrap:wrap}
